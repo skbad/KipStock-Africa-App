@@ -1,15 +1,16 @@
 import React, { useState, useMemo } from "react";
-import { useStore, TimeFilter } from "@/lib/store";
+import { useStore, TimeFilter, Sale } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Search, Receipt, TrendingUp, ShoppingCart, Filter } from "lucide-react";
+import { Card, CardContent } from "@/components/ui/card";
+import { Search, Receipt, TrendingUp, ShoppingCart, Filter, Printer } from "lucide-react";
+import { Receipt as ReceiptModal } from "@/components/Receipt";
 
 export function Sales() {
   const { sales, formatMoney, filterByTime } = useStore();
   const [search, setSearch] = useState("");
   const [timeFilter, setTimeFilter] = useState<TimeFilter>("all");
+  const [reprintSale, setReprintSale] = useState<Sale | null>(null);
 
   const filtered = useMemo(() => {
     let result = filterByTime(sales, timeFilter);
@@ -24,7 +25,6 @@ export function Sales() {
   }, [sales, timeFilter, search, filterByTime]);
 
   const totalRevenue = filtered.reduce((sum, s) => sum + s.total, 0);
-  const totalDiscount = filtered.reduce((sum, s) => sum + s.discount, 0);
   const totalTax = filtered.reduce((sum, s) => sum + s.tax, 0);
 
   const filterLabels: Record<TimeFilter, string> = {
@@ -40,7 +40,7 @@ export function Sales() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-serif text-2xl font-bold text-stone-900">Sales History</h2>
-          <p className="text-sm text-stone-500 mt-1">Track and filter all your business sales</p>
+          <p className="text-sm text-stone-500 mt-1">Track, filter, and reprint all your business sales</p>
         </div>
       </div>
 
@@ -133,9 +133,19 @@ export function Sales() {
                       </p>
                     </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <p className="font-semibold text-emerald-700">{formatMoney(s.total)}</p>
-                    <p className="text-xs text-stone-400">{s.items.length} item{s.items.length > 1 ? "s" : ""}</p>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <p className="font-semibold text-emerald-700">{formatMoney(s.total)}</p>
+                      <p className="text-xs text-stone-400">{s.items.length} item{s.items.length > 1 ? "s" : ""}</p>
+                    </div>
+                    <Button 
+                      size="sm" 
+                      variant="outline" 
+                      className="h-8 w-8 p-0"
+                      onClick={() => setReprintSale(s)}
+                    >
+                      <Printer className="w-3.5 h-3.5 text-stone-500" />
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -143,6 +153,16 @@ export function Sales() {
           </div>
         )}
       </div>
+
+      {reprintSale && (
+        <ReceiptModal
+          sale={reprintSale}
+          open={!!reprintSale}
+          onOpenChange={(open) => {
+            if (!open) setReprintSale(null);
+          }}
+        />
+      )}
     </div>
   );
 }

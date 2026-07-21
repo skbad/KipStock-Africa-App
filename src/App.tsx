@@ -1,4 +1,3 @@
-import React from "react";
 import { DataProvider, useStore } from "@/lib/store";
 import { Auth } from "@/components/Auth";
 import { Dashboard } from "@/components/Dashboard";

@@ -1,13 +1,12 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { useStore, TimeFilter, Expense } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogClose } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { toast } from "sonner";
 import { Plus, TrendingDown, Filter, Search, Trash2, Wallet, CreditCard, Building2 } from "lucide-react";
 
@@ -174,9 +173,13 @@ function ExpenseForm({
   const [reference, setReference] = useState("");
   const [description, setDescription] = useState("");
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (open) {
-      setCategory(""); setAmount(""); setPaymentMethod("Cash"); setReference(""); setDescription("");
+      setCategory(""); 
+      setAmount(""); 
+      setPaymentMethod("Cash"); 
+      setReference(""); 
+      setDescription("");
     }
   }, [open]);
 
@@ -215,12 +218,12 @@ function ExpenseForm({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="exp-amount">Amount *</Label>
-              <Input id="exp-amount" type="number" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required />
+              <Input id="exp-amount" type="number" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" required />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="exp-pay">Payment Method</Label>
+              <Label htmlFor="exp-method">Payment Method</Label>
               <Select value={paymentMethod} onValueChange={setPaymentMethod}>
-                <SelectTrigger id="exp-pay"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="exp-method"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}
                 </SelectContent>
@@ -228,16 +231,20 @@ function ExpenseForm({
             </div>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="exp-ref">Reference Number</Label>
-            <Input id="exp-ref" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="Optional receipt or cheque no." />
+            <Label htmlFor="exp-ref">Reference Number (Optional)</Label>
+            <Input id="exp-ref" value={reference} onChange={(e) => setReference(e.target.value)} placeholder="e.g. CHQ-00123" />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="exp-desc">Description</Label>
-            <Textarea id="exp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Additional details..." className="resize-none" />
+            <Label htmlFor="exp-desc">Description (Optional)</Label>
+            <Textarea id="exp-desc" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Add any additional notes..." rows={3} />
           </div>
           <DialogFooter>
-            <DialogClose asChild><Button type="button" variant="outline">Cancel</Button></DialogClose>
-            <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white">Save Expense</Button>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">Cancel</Button>
+            </DialogClose>
+            <Button type="submit" className="bg-emerald-600 hover:bg-emerald-700 text-white">
+              Save Expense
+            </Button>
           </DialogFooter>
         </form>
       </DialogContent>

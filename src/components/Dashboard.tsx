@@ -5,9 +5,10 @@ import { Payroll } from "@/components/Payroll";
 import { Sales } from "@/components/Sales";
 import { Expenses } from "@/components/Expenses";
 import { Inventory } from "@/components/Inventory";
+import { Settings } from "@/components/Settings";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Store, LayoutDashboard, ShoppingCart, Package, LogOut, Receipt, TrendingUp, Users } from "lucide-react";
+import { Store, LayoutDashboard, ShoppingCart, Package, LogOut, Receipt, TrendingUp, Users, Settings as SettingsIcon } from "lucide-react";
 
 export function Dashboard() {
   const { currentUser, logout, formatMoney, sales, products, expenses, settings, filterByTime } = useStore();
@@ -27,6 +28,7 @@ export function Dashboard() {
     { id: "sales", label: "Sales", icon: Receipt },
     { id: "expenses", label: "Expenses", icon: TrendingUp },
     { id: "payroll", label: "Payroll", icon: Users },
+    { id: "settings", label: "Settings", icon: SettingsIcon },
   ];
 
   const filterLabels: Record<TimeFilter, string> = {
@@ -89,6 +91,7 @@ export function Dashboard() {
         {activeTab === "sales" && <Sales />}
         {activeTab === "expenses" && <Expenses />}
         {activeTab === "inventory" && <Inventory />}
+        {activeTab === "settings" && <Settings />}
         {activeTab === "dashboard" && (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

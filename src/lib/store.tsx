@@ -45,6 +45,11 @@ export type User = {
   createdAt: string;
 };
 
+export type UnitConversion = {
+  unit: string;
+  factor: number;
+};
+
 export type Product = {
   id: string;
   name: string;
@@ -55,6 +60,7 @@ export type Product = {
   sellPrice: number;
   stock: number;
   lowStockThreshold: number;
+  unitConversions?: UnitConversion[];
   createdAt: string;
 };
 
@@ -79,6 +85,9 @@ export type Sale = {
   customerName: string;
   customerPhone?: string;
   currency: string;
+  amountPaid: number;
+  change: number;
+  cashierName: string;
   createdAt: string;
 };
 
@@ -137,9 +146,20 @@ export type Settings = {
   address: string;
   currency: Currency;
   taxRate: number;
+  receiptSize: "58mm" | "80mm" | "A4";
+  autoPrint: boolean;
 };
 
 export type TimeFilter = "day" | "week" | "month" | "year" | "all";
+
+export type CartItem = {
+  productId: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+};
 
 type Store = {
   currentUser: User | null;
@@ -150,6 +170,7 @@ type Store = {
   employees: Employee[];
   payroll: PayrollRecord[];
   customers: Customer[];
+  cart: CartItem[];
   settings: Settings;
   register: (u: Omit<User, "id" | "createdAt">) => { success: boolean; message: string };
   login: (email: string, password: string) => { success: boolean; message: string };
@@ -168,6 +189,11 @@ type Store = {
   updateCustomer: (id: string, c: Partial<Customer>) => void;
   deleteCustomer: (id: string) => void;
   updateSettings: (s: Partial<Settings>) => void;
+  addToCart: (p: Product) => void;
+  updateCartItem: (productId: string, updates: Partial<CartItem>) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+  completeSale: (paymentMethod: string, amountPaid: number) => Sale | null;
   formatMoney: (amount: number, currencyCode?: string) => string;
   filterByTime: <T extends { createdAt: string }>(items: T[], filter: TimeFilter) => T[];
 };
@@ -181,6 +207,8 @@ const DEFAULT_SETTINGS: Settings = {
   address: "Lagos, Nigeria",
   currency: CURRENCIES[0],
   taxRate: 7.5,
+  receiptSize: "80mm",
+  autoPrint: true,
 };
 
 const SEED_PRODUCTS: Omit<Product, "id" | "createdAt">[] = [
@@ -218,6 +246,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [employees, setEmployees] = useState<Employee[]>(() => load<Employee[]>("kipstock_employees", []));
   const [payroll, setPayroll] = useState<PayrollRecord[]>(() => load<PayrollRecord[]>("kipstock_payroll", []));
   const [customers, setCustomers] = useState<Customer[]>(() => load<Customer[]>("kipstock_customers", []));
+  const [cart, setCart] = useState<CartItem[]>(() => load<CartItem[]>("kipstock_cart", []));
   const [settings, setSettings] = useState<Settings>(() => load<Settings>("kipstock_settings", DEFAULT_SETTINGS));
 
   useEffect(() => { localStorage.setItem("kipstock_users", JSON.stringify(users)); }, [users]);
@@ -228,6 +257,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { localStorage.setItem("kipstock_employees", JSON.stringify(employees)); }, [employees]);
   useEffect(() => { localStorage.setItem("kipstock_payroll", JSON.stringify(payroll)); }, [payroll]);
   useEffect(() => { localStorage.setItem("kipstock_customers", JSON.stringify(customers)); }, [customers]);
+  useEffect(() => { localStorage.setItem("kipstock_cart", JSON.stringify(cart)); }, [cart]);
   useEffect(() => { localStorage.setItem("kipstock_settings", JSON.stringify(settings)); }, [settings]);
 
   const register = useCallback((u: Omit<User, "id" | "createdAt">) => {
@@ -346,6 +376,109 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
 
+  const addToCart = useCallback((p: Product) => {
+    setCart((prev) => {
+      const existing = prev.find((i) => i.productId === p.id);
+      if (existing) {
+        return prev.map((item) =>
+          item.productId === p.id
+            ? { ...item, quantity: item.quantity + 1, total: item.unitPrice * (item.quantity + 1) }
+            : item
+        );
+      }
+      return [
+        ...prev,
+        {
+          productId: p.id,
+          name: p.name,
+          unit: p.unit,
+          quantity: 1,
+          unitPrice: p.sellPrice,
+          total: p.sellPrice,
+        },
+      ];
+    });
+  }, []);
+
+  const updateCartItem = useCallback((productId: string, updates: Partial<CartItem>) => {
+    setCart((prev) =>
+      prev.map((item) =>
+        item.productId === productId
+          ? { ...item, ...updates, total: (updates.unitPrice ?? item.unitPrice) * (updates.quantity ?? item.quantity) }
+          : item
+      )
+    );
+  }, []);
+
+  const removeFromCart = useCallback((productId: string) => {
+    setCart((prev) => prev.filter((item) => item.productId !== productId));
+  }, []);
+
+  const clearCart = useCallback(() => setCart([]), []);
+
+  const completeSale = useCallback((paymentMethod: string, amountPaid: number): Sale | null => {
+    let completedSale: Sale | null = null;
+
+    setCart((currentCart) => {
+      if (currentCart.length === 0) return currentCart;
+
+      const subtotal = currentCart.reduce((sum, item) => sum + item.total, 0);
+      const taxAmount = subtotal * (settings.taxRate / 100);
+      const total = subtotal + taxAmount;
+      const change = Math.max(0, amountPaid - total);
+
+      const newSale: Sale = {
+        id: uid(),
+        ref: "INV-" + Date.now().toString().slice(-8),
+        items: currentCart.map((c) => ({
+          productId: c.productId,
+          name: c.name,
+          qty: c.quantity,
+          price: c.unitPrice,
+          discountType: "fixed" as const,
+          discountValue: 0,
+        })),
+        subtotal,
+        discount: 0,
+        tax: taxAmount,
+        total,
+        paymentMethod,
+        customerName: "Walk-in Customer",
+        currency: settings.currency.code,
+        amountPaid,
+        change,
+        cashierName: currentUser ? `${currentUser.firstName} ${currentUser.lastName}` : "Cashier",
+        createdAt: new Date().toISOString(),
+      };
+
+      completedSale = newSale;
+
+      setSales((prev) => [newSale, ...prev]);
+
+      setProducts((prev) =>
+        prev.map((p) => {
+          const cartItem = currentCart.find((c) => c.productId === p.id);
+          if (!cartItem) return p;
+
+          let stockToDeduct = cartItem.quantity;
+
+          if (p.unitConversions && p.unit !== cartItem.unit) {
+            const conversion = p.unitConversions.find((c) => c.unit === cartItem.unit);
+            if (conversion) {
+              stockToDeduct = cartItem.quantity / conversion.factor;
+            }
+          }
+
+          return { ...p, stock: Math.max(0, p.stock - stockToDeduct) };
+        })
+      );
+
+      return [];
+    });
+
+    return completedSale;
+  }, [settings.taxRate, settings.currency, currentUser]);
+
   const formatMoney = useCallback((amount: number, currencyCode?: string) => {
     const code = currencyCode || settings.currency.code;
     const cur = CURRENCIES.find((c) => c.code === code) || settings.currency;
@@ -377,7 +510,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value: Store = {
-    currentUser, users, products, sales, expenses, employees, payroll, customers, settings,
+    currentUser, users, products, sales, expenses, employees, payroll, customers, cart, settings,
     register, login, logout,
     addProduct, updateProduct, deleteProduct,
     addSale, addExpense, deleteExpense,
@@ -385,6 +518,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     runPayroll,
     addCustomer, updateCustomer, deleteCustomer,
     updateSettings, formatMoney, filterByTime,
+    addToCart, updateCartItem, removeFromCart, clearCart, completeSale,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

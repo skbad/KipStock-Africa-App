@@ -148,6 +148,7 @@ export type Settings = {
   taxRate: number;
   receiptSize: "58mm" | "80mm" | "A4";
   autoPrint: boolean;
+  allowNegativeStock: boolean;
 };
 
 export type TimeFilter = "day" | "week" | "month" | "year" | "all";
@@ -196,6 +197,10 @@ type Store = {
   completeSale: (paymentMethod: string, amountPaid: number) => Sale | null;
   formatMoney: (amount: number, currencyCode?: string) => string;
   filterByTime: <T extends { createdAt: string }>(items: T[], filter: TimeFilter) => T[];
+  validateCartStock: () => { isValid: boolean; errors: string[] };
+  validateItemStock: (item: CartItem) => { isValid: boolean; error: string };
+  getAvailableUnits: (product: Product) => { unit: string; factor: number }[];
+  getStockInUnit: (product: Product, unit: string) => number;
 };
 
 const StoreContext = createContext<Store | null>(null);
@@ -209,15 +214,16 @@ const DEFAULT_SETTINGS: Settings = {
   taxRate: 7.5,
   receiptSize: "80mm",
   autoPrint: true,
+  allowNegativeStock: false,
 };
 
 const SEED_PRODUCTS: Omit<Product, "id" | "createdAt">[] = [
-  { name: "Indomie Noodles (Carton)", sku: "IND-CTN-001", category: "Food", unit: "Carton", costPrice: 5500, sellPrice: 6800, stock: 42, lowStockThreshold: 10 },
-  { name: "Coca-Cola 50cl (Pack)", sku: "COK-PCK-050", category: "Drinks", unit: "Pack", costPrice: 3200, sellPrice: 4200, stock: 8, lowStockThreshold: 12 },
-  { name: "Dangote Sugar 1kg", sku: "DNG-SGR-1KG", category: "Groceries", unit: "Kilogram", costPrice: 1200, sellPrice: 1600, stock: 65, lowStockThreshold: 15 },
+  { name: "Indomie Noodles (Carton)", sku: "IND-CTN-001", category: "Food", unit: "Pieces", costPrice: 55, sellPrice: 68, stock: 100, lowStockThreshold: 10, unitConversions: [{ unit: "Carton", factor: 40 }] },
+  { name: "Coca-Cola 50cl (Pack)", sku: "COK-PCK-050", category: "Drinks", unit: "Pieces", costPrice: 100, sellPrice: 150, stock: 240, lowStockThreshold: 12, unitConversions: [{ unit: "Pack", factor: 12 }] },
+  { name: "Dangote Sugar 1kg", sku: "DNG-SGR-1KG", category: "Groceries", unit: "Pieces", costPrice: 1200, sellPrice: 1600, stock: 65, lowStockThreshold: 15 },
   { name: "Peak Powdered Milk 400g", sku: "PK-MLK-400", category: "Groceries", unit: "Pieces", costPrice: 2800, sellPrice: 3500, stock: 3, lowStockThreshold: 8 },
-  { name: "Power Oil 5L", sku: "PWR-OIL-5L", category: "Groceries", unit: "Bottles", costPrice: 6200, sellPrice: 7800, stock: 20, lowStockThreshold: 5 },
-  { name: "Mamador Vegetable Oil 3.5L", sku: "MMD-OIL-35", category: "Groceries", unit: "Bottles", costPrice: 4800, sellPrice: 5900, stock: 0, lowStockThreshold: 6 },
+  { name: "Power Oil 5L", sku: "PWR-OIL-5L", category: "Groceries", unit: "Pieces", costPrice: 6200, sellPrice: 7800, stock: 20, lowStockThreshold: 5 },
+  { name: "Mamador Vegetable Oil 3.5L", sku: "MMD-OIL-35", category: "Groceries", unit: "Pieces", costPrice: 4800, sellPrice: 5900, stock: 0, lowStockThreshold: 6 },
 ];
 
 function uid() {
@@ -376,6 +382,18 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setSettings((prev) => ({ ...prev, ...s }));
   }, []);
 
+  const getAvailableUnits = useCallback((product: Product) => {
+    return product.unitConversions 
+      ? [{ unit: product.unit, factor: 1 }, ...product.unitConversions]
+      : [{ unit: product.unit, factor: 1 }];
+  }, []);
+
+  const getStockInUnit = useCallback((product: Product, unit: string) => {
+    const unitData = getAvailableUnits(product).find(u => u.unit === unit);
+    if (!unitData) return 0;
+    return Math.floor(product.stock * unitData.factor);
+  }, [getAvailableUnits]);
+
   const addToCart = useCallback((p: Product) => {
     setCart((prev) => {
       const existing = prev.find((i) => i.productId === p.id);
@@ -416,7 +434,82 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = useCallback(() => setCart([]), []);
 
+  const validateItemStock = useCallback((item: CartItem): { isValid: boolean; error: string } => {
+    const product = products.find((p) => p.id === item.productId);
+    if (!product) return { isValid: false, error: "Product not found." };
+
+    const unitData = getAvailableUnits(product).find(u => u.unit === item.unit);
+    if (!unitData) return { isValid: false, error: `Unit ${item.unit} not valid for ${product.name}.` };
+
+    const requestedBaseQty = item.quantity * unitData.factor;
+    const availableBaseQty = product.stock;
+
+    if (requestedBaseQty > availableBaseQty && !settings.allowNegativeStock) {
+      const availableInSelectedUnit = Math.floor(availableBaseQty / unitData.factor);
+      const remainder = availableBaseQty % unitData.factor;
+      
+      let availableStr = `${availableInSelectedUnit} ${item.unit}`;
+      if (remainder > 0 && unitData.factor > 1) {
+        availableStr += ` + ${remainder} ${product.unit}`;
+      }
+      availableStr += ` (${availableBaseQty} ${product.unit})`;
+
+      return { 
+        isValid: false, 
+        error: `Insufficient stock. Available: ${availableStr}. Requested: ${item.quantity} ${item.unit}.` 
+      };
+    }
+
+    if (requestedBaseQty > availableBaseQty && settings.allowNegativeStock) {
+      return { 
+        isValid: true, 
+        error: `Warning: This sale will result in negative inventory for ${product.name}.` 
+      };
+    }
+
+    return { isValid: true, error: "" };
+  }, [products, settings.allowNegativeStock, getAvailableUnits]);
+
+  const validateCartStock = useCallback(() => {
+    const errors: string[] = [];
+    let isValid = true;
+
+    const combinedQuantities: Record<string, { baseQty: number; unit: string; qty: number }> = {};
+    
+    for (const item of cart) {
+      const product = products.find((p) => p.id === item.productId);
+      if (!product) continue;
+
+      const unitData = getAvailableUnits(product).find(u => u.unit === item.unit);
+      if (!unitData) continue;
+
+      const requestedBaseQty = item.quantity * unitData.factor;
+      
+      if (!combinedQuantities[item.productId]) {
+        combinedQuantities[item.productId] = { baseQty: 0, unit: item.unit, qty: 0 };
+      }
+      combinedQuantities[item.productId].baseQty += requestedBaseQty;
+      combinedQuantities[item.productId].qty += item.quantity;
+    }
+
+    for (const productId in combinedQuantities) {
+      const product = products.find((p) => p.id === productId);
+      if (!product) continue;
+
+      const combined = combinedQuantities[productId];
+      if (combined.baseQty > product.stock && !settings.allowNegativeStock) {
+        isValid = false;
+        errors.push(`Insufficient stock for ${product.name}. Available: ${product.stock} ${product.unit}. Requested: ${combined.baseQty} ${product.unit}.`);
+      }
+    }
+
+    return { isValid, errors };
+  }, [cart, products, settings.allowNegativeStock, getAvailableUnits]);
+
   const completeSale = useCallback((paymentMethod: string, amountPaid: number): Sale | null => {
+    const { isValid } = validateCartStock();
+    if (!isValid) return null;
+
     let completedSale: Sale | null = null;
 
     setCart((currentCart) => {
@@ -465,11 +558,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           if (p.unitConversions && p.unit !== cartItem.unit) {
             const conversion = p.unitConversions.find((c) => c.unit === cartItem.unit);
             if (conversion) {
-              stockToDeduct = cartItem.quantity / conversion.factor;
+              stockToDeduct = cartItem.quantity * conversion.factor;
             }
           }
 
-          return { ...p, stock: Math.max(0, p.stock - stockToDeduct) };
+          return { ...p, stock: p.stock - stockToDeduct };
         })
       );
 
@@ -477,7 +570,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     });
 
     return completedSale;
-  }, [settings.taxRate, settings.currency, currentUser]);
+  }, [settings.taxRate, settings.currency, currentUser, validateCartStock]);
 
   const formatMoney = useCallback((amount: number, currencyCode?: string) => {
     const code = currencyCode || settings.currency.code;
@@ -519,6 +612,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     addCustomer, updateCustomer, deleteCustomer,
     updateSettings, formatMoney, filterByTime,
     addToCart, updateCartItem, removeFromCart, clearCart, completeSale,
+    validateCartStock, validateItemStock, getAvailableUnits, getStockInUnit,
   };
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

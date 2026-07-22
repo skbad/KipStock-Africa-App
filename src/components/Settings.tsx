@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Save, Building2, Printer } from "lucide-react";
+import { Save, Building2, Printer, AlertTriangle } from "lucide-react";
 
 export function Settings() {
   const { settings, updateSettings } = useStore();
@@ -19,6 +19,7 @@ export function Settings() {
   const [taxRate, setTaxRate] = useState(String(settings.taxRate));
   const [receiptSize, setReceiptSize] = useState(settings.receiptSize);
   const [autoPrint, setAutoPrint] = useState(settings.autoPrint);
+  const [allowNegativeStock, setAllowNegativeStock] = useState(settings.allowNegativeStock);
 
   const handleSave = () => {
     const selectedCurrency = CURRENCIES.find((c) => c.code === currency) || settings.currency;
@@ -31,6 +32,7 @@ export function Settings() {
       taxRate: Number(taxRate) || 0,
       receiptSize: receiptSize as "58mm" | "80mm" | "A4",
       autoPrint,
+      allowNegativeStock,
     });
     toast.success("Settings saved successfully");
   };
@@ -122,6 +124,30 @@ export function Settings() {
               id="auto-print"
               checked={autoPrint}
               onCheckedChange={setAutoPrint}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="bg-white border-stone-200 shadow-sm">
+        <CardHeader className="flex flex-row items-center gap-3">
+          <div className="w-10 h-10 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+            <AlertTriangle className="w-5 h-5" />
+          </div>
+          <div>
+            <CardTitle className="font-serif text-lg">Inventory Settings</CardTitle>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between p-3 rounded-lg bg-stone-50 border border-stone-200">
+            <div>
+              <Label htmlFor="neg-stock" className="font-medium text-stone-800">Allow Negative Stock</Label>
+              <p className="text-xs text-stone-500 mt-0.5">Permit selling items even when inventory is insufficient (Not Recommended)</p>
+            </div>
+            <Switch
+              id="neg-stock"
+              checked={allowNegativeStock}
+              onCheckedChange={setAllowNegativeStock}
             />
           </div>
         </CardContent>
